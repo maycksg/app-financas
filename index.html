@@ -161,6 +161,22 @@ details[open]>summary{margin-bottom:10px}
 </section>
 <p id="status"></p>
 </main>
+<style>
+#abas{position:fixed;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(4,1fr);background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:8}
+#abas button{min-height:56px;background:none;border:0;color:var(--mut);font:600 14px Figtree,system-ui,sans-serif;cursor:pointer}
+#abas button[aria-current=page]{color:var(--acc);box-shadow:inset 0 3px var(--acc)}
+main{padding-bottom:calc(84px + env(safe-area-inset-bottom))!important}
+#toast{bottom:calc(72px + env(safe-area-inset-bottom))!important}
+section[hidden]{display:none!important}
+</style>
+<nav id="abas"><button data-t="0">Início</button><button data-t="1">Lançar</button><button data-t="2">Parcelas</button><button data-t="3">Ajustes</button></nav>
+<script>
+/* ordem das seções: saldo, gasto, limite, reserva, parcelas, por mês, backup */
+(()=>{const aba=[0,1,3,0,2,2,3],secs=[...document.querySelectorAll('main section')],bs=[...document.querySelectorAll('#abas button')];
+function abrir(t){secs.forEach((x,i)=>x.hidden=aba[i]!==t);bs.forEach(b=>+b.dataset.t===t?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));scrollTo(0,0)}
+bs.forEach(b=>b.onclick=()=>abrir(+b.dataset.t));abrir(0)})();
+</script>
+
 <div id="toast"><span id="tmsg"></span><button id="tundo">Desfazer</button></div>
 
 <script>
@@ -233,19 +249,22 @@ function renderRes(){
   $('rbar').style.width=p+'%';
   $('rnote').textContent=m<=0?'Defina uma meta para acompanhar.':g>=m?'Meta batida! Guardado '+brl(g)+'.':'Faltam '+brl(m-g)+' para a meta ('+Math.round(p)+'% guardado).';
 }
-function baseLabel(off=0){const [y,mm]=(cfg.mesBase||'2027-01').split('-').map(Number);const d=new Date(y,mm-1+off,1);return {curto:MESES[d.getMonth()]+'/'+String(d.getFullYear()).slice(2),longo:MESESL[d.getMonth()]}}
+/* meses passados desde o mês base: as parcelas avançam sozinhas */
+function mesesPassados(){const [y,m]=(cfg.mesBase||'2027-01').split('-').map(Number);const d=new Date();return Math.max(0,(d.getFullYear()-y)*12+d.getMonth()+1-m)}
+function baseLabel(off=0){off+=mesesPassados();const [y,mm]=(cfg.mesBase||'2027-01').split('-').map(Number);const d=new Date(y,mm-1+off,1);return {curto:MESES[d.getMonth()]+'/'+String(d.getFullYear()).slice(2),longo:MESESL[d.getMonth()]}}
 function renderParcelas(){
-  const ps=[...parcelas].sort((a,b)=>(a.ordem??0)-(b.ordem??0));
+  const n=mesesPassados();const ativas=parcelas.map(p=>({...p,atual:p.atual+n})).filter(p=>p.atual<=p.total);
+  const ps=[...ativas].sort((a,b)=>(a.ordem??0)-(b.ordem??0));
   const bl=baseLabel().longo;
   $('pnota').textContent='Valores aproximados, tirados das faturas. “Atual” é a parcela que está na fatura de '+bl+'.';
   $('plist').innerHTML=ps.map(p=>{const r=Math.max(0,p.total-p.atual);return `<div class="row"><div class="l"><div class="n">${esc(p.nome)}</div><div class="s">${esc(p.atual)}/${esc(p.total)} · restam ${r} depois da atual</div></div><span class="v">${brl(p.valor)}</span><button class="x" data-p="${esc(p.id)}" aria-label="Apagar parcela">×</button></div>`}).join('')||'<p class="note">Nenhuma parcela cadastrada.</p>';
-  const meses=Math.max(0,...parcelas.map(p=>p.total-p.atual+1));
-  const tot=[];for(let i=0;i<meses;i++)tot.push(parcelas.reduce((a,p)=>a+(p.atual+i<=p.total?num(p.valor):0),0));
+  const meses=Math.max(0,...ativas.map(p=>p.total-p.atual+1));
+  const tot=[];for(let i=0;i<meses;i++)tot.push(ativas.reduce((a,p)=>a+(p.atual+i<=p.total?num(p.valor):0),0));
   const mx=Math.max(1,...tot);
-  $('parv').textContent=parcelas.length?brl(tot[0]||0)+' em '+baseLabel().curto:'';
+  $('parv').textContent=ativas.length?brl(tot[0]||0)+' em '+baseLabel().curto:'';
   $('ptit').textContent='Parcelas por mês, a partir da fatura de '+bl;
   $('proj').innerHTML=tot.map((v,i)=>`<div class="r"><span>${baseLabel(i).curto}</span><div class="bar"><i style="width:${v/mx*100}%"></i></div><b>${brl(v)}</b></div>`).join('');
-  const depois=parcelas.reduce((a,p)=>a+num(p.valor)*Math.max(0,p.total-p.atual),0);
+  const depois=ativas.reduce((a,p)=>a+num(p.valor)*Math.max(0,p.total-p.atual),0);
   $('projn').textContent=meses>1?'Depois da fatura de '+bl+' ainda faltam '+brl(depois)+' em parcelas. A última termina em '+baseLabel(meses-1).curto+'.':meses===1?'Todas as parcelas terminam na fatura de '+bl+'.':'';
 }
 function renderAll(){if(!cfg)return;renderTop();renderGastos();renderRes();renderParcelas()}
@@ -304,7 +323,7 @@ $('fp').addEventListener('submit',async e=>{
   const nome=$('pn').value.trim(),v=num($('pv').value),a=parseInt($('pa').value),t=parseInt($('pt').value);
   if(!nome||v<=0||!(a>=1)||!(t>=a)){status('Preencha nome, valor, parcela atual e total (atual não pode passar do total).');return}
   status('');
-  const p={id:uid(),nome,valor:v,atual:a,total:t,ordem:Math.max(0,...parcelas.map(x=>x.ordem??0))+1};
+  const p={id:uid(),nome,valor:v,atual:a-mesesPassados(),total:t,ordem:Math.max(0,...parcelas.map(x=>x.ordem??0))+1};
   ['pn','pv','pa','pt'].forEach(i=>$(i).value='');
   try{await putDoc('parcelas',p)}catch(err){status('Não consegui adicionar a parcela.')}
 });
