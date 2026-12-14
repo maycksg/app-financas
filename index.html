@@ -189,6 +189,18 @@ details[open]>summary{margin-bottom:10px}
   </form>
 </section>
 <section data-tab="2">
+ <details id="d_rec" open>
+  <summary><h2>Assinaturas e cobranças recorrentes</h2><span class="sv" id="recv"></span></summary>
+  <p class="note" style="margin:-4px 0 8px">Cobranças que vêm todo mês no cartão, como iCloud ou streaming. Entram em todas as faturas daquele cartão a partir do mês indicado. Toque em uma para editar.</p>
+  <div id="rlist"></div>
+  <form id="frec" style="margin-top:10px">
+    <input id="rn" placeholder="Nome (ex.: iCloud)" autocomplete="off" style="margin-bottom:8px" aria-label="Nome da cobrança">
+    <div class="g2"><input id="rv" inputmode="decimal" placeholder="Valor por mês" autocomplete="off" aria-label="Valor por mês"><select id="rc" aria-label="Cartão da cobrança"></select></div>
+    <button class="main">Adicionar cobrança</button>
+  </form>
+ </details>
+</section>
+<section data-tab="2">
   <h2 id="ptit">Parcelas por mês</h2>
   <div id="proj"></div>
   <p class="note" id="projn"></p>
@@ -286,7 +298,7 @@ setHoje();
 const LS='controle-mes-v2',LS1='controle-mes-v1';
 let S=null;
 function novo(){return {v:2,cfg:{saldo:{valor:0,ts:Date.now()},itens:[{id:'extra',nome:'Renda extra prevista',s:1,valor:0},{id:'fixos',nome:'Separar para os fixos do próximo mês',s:-1,valor:0}],
-  salarios:[],cartoes:[],meios:[{id:'pix',nome:'Pix',conta:true}],categorias:['Mercado','Lanches','Combustível','Lazer'],fixas:[],reserva:0,meta:0,mesBase:KEY},gastos:[],parcelas:[]}}
+  salarios:[],cartoes:[],meios:[{id:'pix',nome:'Pix',conta:true}],categorias:['Mercado','Lanches','Combustível','Lazer'],fixas:[],reserva:0,meta:0,mesBase:KEY},gastos:[],parcelas:[],recorrentes:[]}}
 function normal(st){
   const b=novo(),c={...b.cfg,...(st.cfg||{})};
   c.saldo={valor:num(c.saldo?.valor),ts:+c.saldo?.ts||Date.now()};
@@ -299,7 +311,8 @@ function normal(st){
   c.reserva=num(c.reserva);c.meta=num(c.meta);c.mesBase=/^\d{4}-\d{2}$/.test(c.mesBase)?c.mesBase:KEY;
   const gastos=(st.gastos||[]).map(g=>({id:g.id||uid(),valor:num(g.valor),cat:String(g.cat||'Outros'),meio:g.meio||'pix',ts:+g.ts||Date.now()}));
   const parcelas=(st.parcelas||[]).map((p,i)=>({id:p.id||uid(),nome:String(p.nome||''),valor:num(p.valor),atual:parseInt(p.atual)||1,total:parseInt(p.total)||1,cartao:p.cartao||'',ordem:p.ordem??i}));
-  return {v:2,cfg:c,gastos,parcelas};
+  const recorrentes=(st.recorrentes||[]).map(r=>({id:r.id||uid(),nome:String(r.nome||''),valor:num(r.valor),cartao:r.cartao||'',inicio:/^\d{4}-\d{2}$/.test(r.inicio)?r.inicio:KEY}));
+  return {v:2,cfg:c,gastos,parcelas,recorrentes};
 }
 /* versão anterior (v1) -> v2, mantendo o mesmo resultado na hora da troca */
 function migrar(st){
@@ -346,11 +359,13 @@ function venceEm(g){const c=cartao(g.meio),d=new Date(g.ts),k0=mk(d);if(!c)retur
 const compras=(id,k)=>soma(S.gastos.filter(g=>g.meio===id&&venceEm(g)===k),g=>g.valor);
 /* "atual" de cada parcela é relativo ao mês base (cfg.mesBase) */
 const parcFat=(id,k)=>{const n=difMes(cfg().mesBase,k);return soma(S.parcelas.filter(p=>p.cartao===id),p=>{const i=p.atual+n;return i>=1&&i<=p.total?p.valor:0})};
+/* assinaturas: entram em toda fatura do cartão a partir do mês de início */
+const recFat=(id,k)=>soma(S.recorrentes.filter(r=>r.cartao===id&&k>=r.inicio),r=>r.valor);
 function fatura(c,k){
-  const conf=!!c.conf[k],dig=c.faturas[k]!=null?num(c.faturas[k]):null,pc=parcFat(c.id,k),cp=compras(c.id,k);
-  if(conf)return {total:dig??0,conf,pc,cp,dig,est:false};
+  const conf=!!c.conf[k],dig=c.faturas[k]!=null?num(c.faturas[k]):null,pc=parcFat(c.id,k),rc=recFat(c.id,k),cp=compras(c.id,k);
+  if(conf)return {total:dig??0,conf,pc,rc,cp,dig,est:false};
   const est=!c.auto&&dig===null;
-  return {total:(c.auto||est?pc:dig)+cp,conf,pc,cp,dig,est};
+  return {total:(c.auto||est?pc+rc:dig)+cp,conf,pc,rc,cp,dig,est};
 }
 /* mês de referência das parcelas: a próxima fatura (nunca antes do mês base) */
 function refMes(){const l=cfg().cartoes.map(alvo);const m=l.length?l.reduce((a,b)=>b<a?b:a):KEY;return m<cfg().mesBase?cfg().mesBase:m}
@@ -400,7 +415,7 @@ function cardInfo(i){
   const c=i.c;
   if(confirmando.has(c.id))return `<span class="fv">Valor real: <input id="fval_${esc(c.id)}" data-fval="${esc(c.id)}" inputmode="decimal" value="${esc(fin(i.total))}"><button type="button" class="mini" data-act="fok" data-id="${esc(c.id)}">Salvar</button><button type="button" class="mini" data-act="fno" data-id="${esc(c.id)}">Cancelar</button></span>`;
   if(i.conf)return `Valor real confirmado. <button type="button" class="mini" data-act="fdes" data-id="${esc(c.id)}">Desfazer</button>`;
-  const p=[];if(c.auto||i.est)p.push((i.est?'Estimativa pelas parcelas ':'Parcelas ')+brl(i.pc));if(i.cp>0)p.push((p.length?'compras ':'+ ')+brl(i.cp)+(p.length?'':' em compras registradas'));
+  const p=[],nm=i.rc>0?'parcelas e assinaturas ':'parcelas ';if(c.auto||i.est)p.push((i.est?'Estimativa pelas '+nm:nm[0].toUpperCase()+nm.slice(1))+brl(i.pc+i.rc));if(i.cp>0)p.push((p.length?'compras ':'+ ')+brl(i.cp)+(p.length?'':' em compras registradas'));
   return esc(p.join(' + '))+(p.length&&(i.cp>0||i.est)?' · total '+brl(i.total)+'. ':p.length?'. ':'')
     +(i.est?'<span class="neg">Digite o valor desta fatura.</span> ':'')+(!c.vence?'Defina o vencimento em Configurações. ':'')
     +`<button type="button" class="mini" data-act="fch" data-id="${esc(c.id)}">Fatura chegou</button>`;
@@ -434,7 +449,7 @@ function renderLim(k){
   for(const it of k.ent)R.push(row(`<label for="it_${esc(it.id)}">${esc(it.nome)} (+)</label>`,'',inp('it_'+it.id,'it:'+it.id,fin(it.valor))));
   for(const i of k.fatProx){const dis=i.c.auto||i.conf;
     R.push(row(`<label for="cf_${esc(i.c.id)}">Fatura ${esc(i.c.nome)} · ${nomeMes(i.k)} (−)</label>`,`<span id="ci_${esc(i.c.id)}">${cardInfo(i)}</span>`,
-      `<input class="n" id="cf_${esc(i.c.id)}" ${dis?'disabled':`data-set="cf:${esc(i.c.id)}"`} inputmode="decimal" value="${dis||i.dig!==null?esc(fin(dis?i.total:i.dig)):''}" placeholder="${esc(fin(i.pc))}">`))}
+      `<input class="n" id="cf_${esc(i.c.id)}" ${dis?'disabled':`data-set="cf:${esc(i.c.id)}"`} inputmode="decimal" value="${dis||i.dig!==null?esc(fin(dis?i.total:i.dig)):''}" placeholder="${esc(fin(i.pc+i.rc))}">`))}
   for(const it of k.sai)R.push(row(`<label for="it_${esc(it.id)}">${esc(it.nome)} (−)</label>`,'',inp('it_'+it.id,'it:'+it.id,fin(it.valor))));
   const m=movInfo(k);
   R.push(row('Gastos desde a atualização (−)',`<span id="mov_s">${m.sub||'Nada lançado depois da atualização do saldo.'}</span>`,`<span class="v" id="mov_v">${brl(m.v)}</span>`,'','id="mov"'));
@@ -516,13 +531,30 @@ function renderFats(k){
     const dias=(c.fecha?'fecha dia '+c.fecha:'sem dia de fechamento')+' · '+(c.vence?'vence '+fmtD(dataDe(i.k,c.vence)):'sem vencimento');
     let base;
     if(i.conf)base=`<div class="row"><div class="l">Valor real confirmado<small>Os lançamentos já estão dentro desse valor.</small></div><span class="v">${brl(i.total)}</span></div>`;
-    else if(c.auto)base=`<div class="row"><div class="l">Parcelas deste cartão<small>Fatura calculada sozinha</small></div><span class="v">${brl(i.pc)}</span></div>`;
-    else base=`<div class="row"><div class="l"><label for="pf_${id}">Valor da fatura</label><small>${i.est?'<span class="neg">Ainda não digitado.</span> Parcelas cadastradas: '+brl(i.pc):'Parcelas cadastradas neste cartão: '+brl(i.pc)}</small></div><input class="n" id="pf_${id}" data-set="cf:${id}" inputmode="decimal" value="${i.dig!==null?esc(fin(i.dig)):''}" placeholder="${esc(fin(i.pc))}"></div>`;
+    const fx='Parcelas cadastradas: '+brl(i.pc)+(i.rc?' · assinaturas: '+brl(i.rc):'');
+    if(i.conf){}
+    else if(c.auto)base=`<div class="row"><div class="l">Parcelas${i.rc?' e assinaturas':''}<small>Fatura calculada sozinha${i.rc?' · '+fx:''}</small></div><span class="v">${brl(i.pc+i.rc)}</span></div>`;
+    else base=`<div class="row"><div class="l"><label for="pf_${id}">Valor da fatura</label><small>${i.est?'<span class="neg">Ainda não digitado.</span> '+fx:fx+' (já dentro do valor digitado)'}</small></div><input class="n" id="pf_${id}" data-set="cf:${id}" inputmode="decimal" value="${i.dig!==null?esc(fin(i.dig)):''}" placeholder="${esc(fin(i.pc+i.rc))}"></div>`;
     const lin=i.conf?'':`<div class="row"><div class="l">+ Lançamentos no cartão<small>${lanc.length} lançamento(s) nesta fatura</small></div><span class="v">${brl(i.cp)}</span></div>`;
     const lista=lanc.length?`<details><summary>Ver lançamentos</summary>${lanc.map(g=>`<div class="row" data-edit="g:${esc(g.id)}" style="cursor:pointer"><div class="l">${esc(g.cat)}<small>${fmtD(new Date(g.ts))}</small></div><span class="v">${brl(g.valor)}</span></div>`).join('')}</details>`:'';
     const k2=addMes(i.k,1),f2=fatura(c,k2);
     return `<div class="fc"><div class="fh"><b style="color:${cor}">${esc(c.nome)} · ${nomeMes(i.k)}</b><span class="ft" id="ft_${id}">${brl(i.total)}</span></div><p class="fsub">${dias}</p>${base}${lin}${lista}
-      <p class="seg">Fatura de ${nomeMes(k2)} até agora: <b>${brl(f2.total)}</b> (parcelas ${brl(f2.pc)}${f2.cp?' + lançamentos '+brl(f2.cp):''})</p></div>`}).join('');
+      <p class="seg">Fatura de ${nomeMes(k2)} até agora: <b>${brl(f2.total)}</b> (parcelas ${brl(f2.pc)}${f2.rc?' + assinaturas '+brl(f2.rc):''}${f2.cp?' + lançamentos '+brl(f2.cp):''})</p></div>`}).join('');
+}
+function renderRec(){
+  const l=S.recorrentes,ref=refMes();
+  $('recv').textContent=l.length?brl(soma(l,r=>r.valor))+'/mês':'';
+  $('rlist').innerHTML=l.map(r=>{const cd=cartao(r.cartao),cor=cd?corCartao(cd.id):'';
+    return `<div class="row" data-edit="r:${esc(r.id)}" style="cursor:pointer"><div class="l">${esc(r.nome)}${cd?`<span class="tag" style="color:${cor};background:color-mix(in srgb,${cor} 14%,transparent)">${esc(cd.nome)}</span>`:'<span class="tag neg">sem cartão</span>'}<small>Todo mês${r.inicio>ref?' a partir da fatura de '+nomeMes(r.inicio):''}</small></div><span class="v">${brl(r.valor)}</span><button type="button" class="x" data-act="delr" data-id="${esc(r.id)}" aria-label="Apagar cobrança">×</button></div>`}).join('')||'<p class="note">Nenhuma cobrança recorrente.</p>';
+  const v=$('rc').value;$('rc').innerHTML=opcoesCartao(v,'Cartão…');if(!$('rc').value&&cfg().cartoes[0])$('rc').value=cfg().cartoes[0].id;
+}
+function folhaRec(id){
+  const r=S.recorrentes.find(x=>x.id===id);if(!r)return;
+  const meses=[];for(let i=-12;i<=12;i++)meses.push(addMes(KEY,i));if(!meses.includes(r.inicio))meses.unshift(r.inicio);
+  abrirFolha('Editar cobrança recorrente',`<label>Nome<input id="e_n" value="${esc(r.nome)}"></label><label>Valor por mês<input id="e_v" inputmode="decimal" value="${esc(fin(r.valor))}"></label>
+    <label>Cartão<select id="e_c">${opcoesCartao(r.cartao,'Sem cartão')}</select></label>
+    <label>Entra a partir da fatura de<select id="e_i">${meses.map(m=>`<option value="${m}" ${m===r.inicio?'selected':''}>${MESESL[+m.slice(5)-1]} de ${m.slice(0,4)}</option>`).join('')}</select></label>`,
+    ()=>{const v=num($('e_v').value);if(v<=0){$('e_v').focus();return false}Object.assign(r,{nome:$('e_n').value.trim()||r.nome,valor:v,cartao:$('e_c').value,inicio:$('e_i').value});mudou()},()=>apagar('recorrentes',r.id));
 }
 function renderAjustes(){
   const c=cfg();
@@ -549,7 +581,7 @@ function desenhar(){
   const fid=document.activeElement&&document.activeElement.id;
   const k=calc();
   renderHero(k);renderLim(k);renderRes();renderAvisos(k);
-  renderMeios();renderCats();renderGastos();renderFixas();renderFats(k);renderParcelas();renderAjustes();
+  renderMeios();renderCats();renderGastos();renderFixas();renderFats(k);renderParcelas();renderRec();renderAjustes();
   if(fid&&$(fid)&&$(fid)!==document.activeElement){try{$(fid).focus({preventScroll:true})}catch(e){}}
 }
 /* atualiza só os números (enquanto digita) */
@@ -616,6 +648,7 @@ document.addEventListener('click',e=>{
     if(a==='aviso'){const v=b.dataset.a;if(v==='saldo'){irAba(0);$('d_lim').open=true;const f=$('sv');if(f){f.scrollIntoView({block:'center'});f.focus();f.select()}return}if(v==='backup'){irAba(3);return $('bexp').click()}if(v.startsWith('tab:'))return irAba(v.slice(4));if(v.startsWith('foco:')){const f=$(v.slice(5));$('d_lim').open=true;if(f){f.scrollIntoView({block:'center'});f.focus()}}return}
     if(a==='delg')return apagar('gastos',id);
     if(a==='delp')return apagar('parcelas',id);
+    if(a==='delr')return apagar('recorrentes',id);
     if(a==='delfx'){if(certeza(b))apagar('fixas',id);return}
     if(a==='fch'){confirmando.add(id);const i=calc().fatProx.find(x=>x.c.id===id),e=$('ci_'+id);if(i&&e)e.innerHTML=cardInfo(i);const f=$('fval_'+id);if(f){f.focus();f.select()}return}
     if(a==='fno'){confirmando.delete(id);return renderCalc()}
@@ -638,7 +671,7 @@ document.addEventListener('click',e=>{
   }
   const m=t.closest('#meio [data-m]');if(m){meio=m.dataset.m;try{localStorage.setItem('cdm_meio',meio)}catch(e){}renderMeios();return}
   if(t.closest('button,select,input,label,a'))return;
-  const r=t.closest('[data-edit]');if(r){const [tipo,id]=r.dataset.edit.split(':');tipo==='g'?folhaGasto(id):folhaParcela(id)}
+  const r=t.closest('[data-edit]');if(r){const [tipo,id]=r.dataset.edit.split(':');tipo==='g'?folhaGasto(id):tipo==='r'?folhaRec(id):folhaParcela(id)}
 });
 
 /* digitação de números: recalcula sem redesenhar o campo */
@@ -679,6 +712,9 @@ $('fxbtn').addEventListener('click',()=>{editFix=!editFix;renderFixas();if(editF
 $('fxf').addEventListener('submit',e=>{e.preventDefault();const n=$('fxan').value.trim(),v=num($('fxav').value),d=parseInt($('fxad').value);
   if(!n||v<=0)return status('Preencha o nome e o valor da conta.');status('');
   cfg().fixas.push({id:uid(),nome:n,valor:v,dia:d>=1&&d<=31?d:0,pago:null});['fxan','fxav','fxad'].forEach(i=>$(i).value='');mudou();$('fxan').focus()});
+$('frec').addEventListener('submit',e=>{e.preventDefault();const n=$('rn').value.trim(),v=num($('rv').value),c=$('rc').value;
+  if(!n||v<=0)return status('Preencha o nome e o valor da cobrança.');if(!c)return status('Escolha o cartão da cobrança (cadastre em Configurações).');status('');
+  S.recorrentes.push({id:uid(),nome:n,valor:v,cartao:c,inicio:alvo(cartao(c))});['rn','rv'].forEach(i=>$(i).value='');mudou();$('rn').focus()});
 $('fp').addEventListener('submit',e=>{e.preventDefault();const nome=$('pn').value.trim(),v=num($('pv').value),a=parseInt($('pa').value),t=parseInt($('pt').value);
   if(!nome||v<=0||!(a>=1)||!(t>=a))return status('Preencha nome, valor, parcela atual e total (a atual não pode passar do total).');status('');
   const n=difMes(cfg().mesBase,refMes());
@@ -699,7 +735,7 @@ $('bfile').addEventListener('change',async()=>{const f=$('bfile').files[0];if(!f
   $('bfile').value=''});
 
 /* detalhes abertos/fechados lembrados neste aparelho */
-for(const id of ['d_lim','d_fix','d_hist']){try{const v=localStorage.getItem('cm-'+id);if(v!==null)$(id).open=v==='1'}catch(e){}
+for(const id of ['d_lim','d_fix','d_hist','d_rec']){try{const v=localStorage.getItem('cm-'+id);if(v!==null)$(id).open=v==='1'}catch(e){}
   $(id).addEventListener('toggle',()=>{try{localStorage.setItem('cm-'+id,$(id).open?'1':'0')}catch(e){}})}
 
 /* app suspenso no iPhone: ao voltar, atualiza a data */
