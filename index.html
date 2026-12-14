@@ -215,12 +215,15 @@ const addMes=(k,n)=>{const [y,m]=k.split('-').map(Number);return mesKey(new Date
 const difMes=(a,b)=>{const [y1,m1]=a.split('-').map(Number),[y2,m2]=b.split('-').map(Number);return (y2-y1)*12+m2-m1};
 const nomeMesK=k=>MESES[+k.slice(5)-1]+'/'+k.slice(2,4);
 /* mês em que a compra sai do bolso = mês de vencimento da fatura dela */
-const venceEm=g=>{const c=cartoes().find(x=>x.id===g.meio);if(!c||!c.fecha)return g.mes;const d=new Date(g.ts);let k=addMes(mesKey(d),d.getDate()>c.fecha?1:0);if(c.vence&&c.vence<=c.fecha)k=addMes(k,1);return k};
-const comprasFat=(id,k=KEY)=>gastos.filter(g=>meioDe(g)===id&&venceEm(g)===k).reduce((a,g)=>a+num(g.valor),0);
+const venceEm=g=>{const c=cartoes().find(x=>x.id===g.meio);if(!c||!c.fecha){if(!c||!c.vence)return g.mes;const d=new Date(g.ts);return addMes(mesKey(d),d.getDate()<=c.vence?0:1)}const d=new Date(g.ts);let k=addMes(mesKey(d),d.getDate()>c.fecha?1:0);if(c.vence&&c.vence<=c.fecha)k=addMes(k,1);return k};
+/* próxima fatura a pagar: vence este mês se o vencimento ainda não passou, senão no mês seguinte */
+const alvo=c=>!c||!c.vence?KEY:(hoje.getDate()<=c.vence?KEY:addMes(KEY,1));
+const alvoId=id=>alvo(cartoes().find(x=>x.id===id));
+const comprasFat=(id,k=alvoId(id))=>gastos.filter(g=>meioDe(g)===id&&venceEm(g)===k).reduce((a,g)=>a+num(g.valor),0);
 /* parcela de cada compra na fatura que vence no mês k ("atual" = parcela na fatura do mês base) */
-const parcFat=(id,k=KEY)=>{const n=difMes(cfg.mesBase||'2027-01',k);return parcelas.filter(p=>p.cartao===id).reduce((a,p)=>{const i=p.atual+n;return a+(i>=1&&i<=p.total?num(p.valor):0)},0)};
-const semCartao=()=>{const n=difMes(cfg.mesBase||'2027-01',KEY);return parcelas.filter(p=>!cartoes().some(c=>c.id===p.cartao)&&p.atual+n<=p.total)};
-const realDe=c=>c.real&&c.real.mes===KEY?num(c.real.valor):null;
+const parcFat=(id,k=alvoId(id))=>{const n=difMes(cfg.mesBase||'2027-01',k);return parcelas.filter(p=>p.cartao===id).reduce((a,p)=>{const i=p.atual+n;return a+(i>=1&&i<=p.total?num(p.valor):0)},0)};
+const semCartao=()=>{const n=difMes(cfg.mesBase||'2027-01',cartoes().reduce((a,c)=>alvo(c)<a?alvo(c):a,addMes(KEY,1)));return parcelas.filter(p=>!cartoes().some(c=>c.id===p.cartao)&&p.atual+n<=p.total)};
+const realDe=c=>c.real&&c.real.mes===alvo(c)?num(c.real.valor):null;
 const fatEstimada=c=>(c.auto?parcFat(c.id):num(cfg[c.k]))+comprasFat(c.id);
 const fatura=c=>{const r=realDe(c);return r!==null?r:fatEstimada(c)};
 const cartaoMes=id=>{const c=cartoes().find(x=>x.id===id);return c&&realDe(c)===null?comprasFat(id):0};
@@ -238,10 +241,10 @@ const limite=()=>lim().reduce((a,[k,,s])=>a+s*val(k),0)+salAinda();
 const gastosMes=()=>gastos.filter(g=>g.mes===KEY).sort((a,b)=>b.ts-a.ts);
 
 function renderTop(){
-  const L=limite(),G=gastosMes().filter(g=>meioDe(g)==='pix').reduce((a,g)=>a+num(g.valor),0),R=L-G,C=cartoes().reduce((a,c)=>a+cartaoMes(c.id),0),P=gastos.filter(g=>g.mes===KEY&&meioDe(g)!=='pix'&&venceEm(g)>KEY).reduce((a,g)=>a+num(g.valor),0);
+  const L=limite(),G=gastosMes().filter(g=>meioDe(g)==='pix').reduce((a,g)=>a+num(g.valor),0),R=L-G,C=cartoes().reduce((a,c)=>a+cartaoMes(c.id),0),P=gastos.filter(g=>meioDe(g)!=='pix'&&venceEm(g)>alvoId(g.meio)).reduce((a,g)=>a+num(g.valor),0);
   $('saldo').textContent=brl(R);$('saldo').classList.toggle('neg',R<0);
   $('hbar').style.width=(L>0?Math.min(100,G/L*100):0)+'%';
-  $('hnote').textContent='Já gastou '+brl(G)+' no Pix de '+brl(L)+'. '+(R>0?'Dá cerca de '+brl(R/diasRest)+' por dia até o fim do mês.':'O limite do Pix acabou este mês.')+(C>0?' No cartão: '+brl(C)+' em compras que vencem este mês, já descontados.':'')+(P>0?' Outros '+brl(P)+' no cartão vão para a próxima fatura.':'');
+  $('hnote').textContent='Já gastou '+brl(G)+' no Pix de '+brl(L)+'. '+(R>0?'Dá cerca de '+brl(R/diasRest)+' por dia até o fim do mês.':'O limite do Pix acabou este mês.')+(C>0?' No cartão: '+brl(C)+' em compras da próxima fatura, já descontados.':'')+(P>0?' Outros '+brl(P)+' no cartão ficam para faturas seguintes.':'');
   $('limv').textContent=brl(L);$('limv2').textContent=brl(L);
   renderFat();
 }
@@ -250,12 +253,12 @@ const mini2='type="button" style="background:none;border:0;padding:0;margin-left
 function renderFat(){
   for(const c of cartoes()){const el=$('x_'+c.k);if(!el)continue;
     if(confirmando.has(c.id)){if(el.querySelector('[data-fval]'))continue;
-      el.innerHTML=`Valor real da fatura de ${esc(nomeMesK(KEY))}: <input data-fval="${esc(c.id)}" inputmode="decimal" value="${esc(fin(fatEstimada(c)))}" style="width:110px;min-height:34px;padding:4px 8px;margin:4px 0;text-align:right"> <button ${mini2} data-fok="${esc(c.id)}">Salvar</button><button ${mini2} data-fno="${esc(c.id)}">Cancelar</button>`;continue}
+      el.innerHTML=`Valor real da fatura de ${esc(nomeMesK(alvo(c)))}: <input data-fval="${esc(c.id)}" inputmode="decimal" value="${esc(fin(fatEstimada(c)))}" style="width:110px;min-height:34px;padding:4px 8px;margin:4px 0;text-align:right"> <button ${mini2} data-fok="${esc(c.id)}">Salvar</button><button ${mini2} data-fno="${esc(c.id)}">Cancelar</button>`;continue}
     const r=realDe(c),pc=c.auto?parcFat(c.id):0,cp=comprasFat(c.id),sem=c.auto?semCartao().length:0;
     let t;
-    if(r!==null)t='Valor real confirmado.'+`<button ${mini2} data-fdes="${esc(c.id)}">Desfazer</button>`;
+    t='Fatura de '+esc(nomeMesK(alvo(c)))+(c.vence?' (vence dia '+esc(c.vence)+')':'')+'. ';if(r!==null)t+='Valor real confirmado.'+`<button ${mini2} data-fdes="${esc(c.id)}">Desfazer</button>`;
     else{const parts=[];if(c.auto)parts.push('Parcelas '+brl(pc));if(cp>0)parts.push((c.auto?'compras ':'+ ')+brl(cp)+(c.auto?'':' em compras registradas'));
-      t=esc(parts.join(' + '))+(parts.length?' · total '+brl(fatEstimada(c))+'. ':'')+(c.auto&&!(c.fecha&&c.vence)?'Defina fechamento e vencimento abaixo. ':'')+(sem?esc(sem+' parcela(s) sem cartão não entram. '):'')+`<button ${mini2} data-fch="${esc(c.id)}">Fatura chegou</button>`}
+      t+=esc(parts.join(' + '))+(parts.length?' · total '+brl(fatEstimada(c))+'. ':'')+(!(c.fecha&&c.vence)?'Defina fechamento e vencimento abaixo. ':'')+(sem?esc(sem+' parcela(s) sem cartão não entram. '):'')+`<button ${mini2} data-fch="${esc(c.id)}">Fatura chegou</button>`}
     el.innerHTML=t}
 }
 function syncCardInputs(){
@@ -265,7 +268,7 @@ function syncCardInputs(){
 }
 function renderGastos(){
   const gs=gastosMes();
-  $('glist').innerHTML=gs.map(g=>{const d=new Date(g.ts);const m=meioDe(g);const tg=m==='pix'?'<span class="tag">Pix</span>':`<span class="tag ${esc(m)}">${esc(nomeMeio(m))}${venceEm(g)!==KEY?' · fatura de '+esc(nomeMesK(venceEm(g))):''}</span>`;return `<div class="row"><div class="l">${esc(g.cat)}${tg}<div class="d">${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}</div></div><span class="v">${brl(g.valor)}</span><button class="x" data-g="${esc(g.id)}" aria-label="Apagar gasto">×</button></div>`}).join('');
+  $('glist').innerHTML=gs.map(g=>{const d=new Date(g.ts);const m=meioDe(g);const tg=m==='pix'?'<span class="tag">Pix</span>':`<span class="tag ${esc(m)}">${esc(nomeMeio(m))}${' · fatura de '+esc(nomeMesK(venceEm(g)))}</span>`;return `<div class="row"><div class="l">${esc(g.cat)}${tg}<div class="d">${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}</div></div><span class="v">${brl(g.valor)}</span><button class="x" data-g="${esc(g.id)}" aria-label="Apagar gasto">×</button></div>`}).join('');
   $('gnote').style.display=gs.length?'none':'';
   const pc={};gs.filter(g=>meioDe(g)==='pix').forEach(g=>pc[g.cat]=(pc[g.cat]||0)+num(g.valor));
   $('porcat').innerHTML=Object.entries(pc).sort((a,b)=>b[1]-a[1]).map(([c,v])=>`<span>${esc(c)} ${brl(v)}</span>`).join('');
@@ -424,7 +427,7 @@ const _cfg=renderCfg,_all=renderAll,_meios=renderMeios;
 renderMeios=function(){_meios();const v=$('pc').value;$('pc').innerHTML='<option value="">Sem cartão definido</option>'+cartoes().map(c=>`<option value="${esc(c.id)}">${esc(c.nome)}</option>`).join('');$('pc').value=v};
 renderCfg=function(){_cfg();
  $('lim').insertAdjacentHTML('beforeend','<h2 style="margin-top:16px">Fechamento e fatura</h2>'+cartoes().map((c,i)=>`<div class="row"><span class="l">${esc(c.nome)}<small><input type="checkbox" data-au="${i}" ${c.auto?'checked':''} style="width:auto;min-height:0;margin-right:6px">Calcular fatura sozinha</small></span><input data-fe="${i}" inputmode="numeric" placeholder="Fecha" aria-label="Dia de fechamento" value="${c.fecha||''}" style="width:84px"><input data-ve="${i}" inputmode="numeric" placeholder="Vence" aria-label="Dia de vencimento" value="${c.vence||''}" style="width:84px"></div>`).join('')
- +'<p class="note" style="margin-top:4px">A compra no cartão sai do limite no mês em que a fatura dela vence. “Calcular fatura sozinha” soma as parcelas daquele cartão e as compras registradas.</p>'
+ +'<p class="note" style="margin-top:4px">O limite desconta a próxima fatura a pagar de cada cartão. Compras feitas depois do fechamento ficam para a fatura seguinte. “Calcular fatura sozinha” soma as parcelas daquele cartão e as compras registradas.</p>'
  +'<h2 style="margin-top:16px">Linhas do limite</h2>'+cfg.itens.map((x,i)=>`<div class="row"><span>${x.s>0?'+':'−'}</span><input data-in="${i}" aria-label="Nome da linha" value="${esc(x.nome)}" style="flex:1;width:auto;text-align:left"><button ${btn} data-xi="${i}">Remover</button></div>`).join('')+`<button ${btn} data-ni="1">+ Entrada</button> <button ${btn} data-ni="-1">+ Saída</button>`
  +'<h2 style="margin-top:16px">Categorias</h2>'+cfg.categorias.map((c,i)=>`<div class="row"><input data-ca="${i}" aria-label="Categoria" value="${esc(c)}" style="flex:1;width:auto;text-align:left"><button ${btn} data-xc="${i}">Remover</button></div>`).join('')+`<button ${btn} data-nk="1">+ Adicionar categoria</button>`);
   syncCardInputs();renderFat()};
@@ -455,7 +458,7 @@ document.addEventListener('click',e=>{if(!cfg)return;const b=e.target.closest('[
  const id=d.fch||d.fok||d.fno||d.fdes,c=cartoes().find(x=>x.id===id);if(!c)return;
  if(d.fch){confirmando.add(id);renderFat();const i=document.querySelector(`[data-fval="${CSS.escape(id)}"]`);if(i){i.focus();i.select()}}
  else if(d.fno){confirmando.delete(id);renderFat()}
- else if(d.fok){const v=num(document.querySelector(`[data-fval="${CSS.escape(id)}"]`).value);confirmando.delete(id);const antes=num(cfg[c.k]);if(!c.auto){cfg={...cfg,[c.k]:v};saveCfg(c.k)}mudar('cartoes',cartoes().map(x=>x.id===id?{...x,real:{mes:KEY,valor:v,antes}}:x))}
+ else if(d.fok){const v=num(document.querySelector(`[data-fval="${CSS.escape(id)}"]`).value);confirmando.delete(id);const antes=num(cfg[c.k]);if(!c.auto){cfg={...cfg,[c.k]:v};saveCfg(c.k)}mudar('cartoes',cartoes().map(x=>x.id===id?{...x,real:{mes:alvo(c),valor:v,antes}}:x))}
  else if(d.fdes){if(!c.auto&&c.real&&c.real.antes!==undefined){cfg={...cfg,[c.k]:c.real.antes};saveCfg(c.k)}mudar('cartoes',cartoes().map(x=>{if(x.id!==id)return x;const y={...x};delete y.real;return y}))}});
 document.addEventListener('keydown',e=>{const i=e.target.closest&&e.target.closest('[data-fval]');if(i&&e.key==='Enter'){e.preventDefault();document.querySelector(`[data-fok="${CSS.escape(i.dataset.fval)}"]`).click()}});
 document.addEventListener('click',e=>{if(!cfg)return;const t=e.target;
