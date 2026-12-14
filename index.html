@@ -78,6 +78,14 @@ details[open]>summary{margin-bottom:10px}
   <p id="livre" hidden></p>
 </section>
 
+<section data-tab="0">
+  <h2>Reserva de emergência</h2>
+  <div class="row"><label class="l" for="res_reserva">Guardado hoje</label><input class="n" id="res_reserva" data-set="res:reserva" inputmode="decimal"></div>
+  <div class="row"><label class="l" for="res_meta">Meta</label><input class="n" id="res_meta" data-set="res:meta" inputmode="decimal"></div>
+  <div class="bar"><i id="rbar" style="width:0"></i></div>
+  <p class="note" id="rnote"></p>
+</section>
+
 <style>
 #lim .tot{display:flex;justify-content:space-between;font-weight:700;padding:10px 0;border-top:1.5px solid var(--ink)}
 #lim .tot.fim{color:var(--acc);font-size:17px}
@@ -93,13 +101,6 @@ details[open]>summary{margin-bottom:10px}
  </details>
 </section>
 
-<section data-tab="0">
-  <h2>Reserva de emergência</h2>
-  <div class="row"><label class="l" for="res_reserva">Guardado hoje</label><input class="n" id="res_reserva" data-set="res:reserva" inputmode="decimal"></div>
-  <div class="row"><label class="l" for="res_meta">Meta</label><input class="n" id="res_meta" data-set="res:meta" inputmode="decimal"></div>
-  <div class="bar"><i id="rbar" style="width:0"></i></div>
-  <p class="note" id="rnote"></p>
-</section>
 
 <style>
 #meio{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
@@ -153,6 +154,25 @@ details[open]>summary{margin-bottom:10px}
 #proj .r b{text-align:right;font-variant-numeric:tabular-nums}
 #proj .bar{margin:0}
 </style>
+<style>
+#fats .fc{border-top:1px solid var(--line);padding:12px 0 4px}
+#fats .fc:first-child{border-top:0;padding-top:0}
+#fats .fh{display:flex;align-items:baseline;gap:8px}
+#fats .fh b{font-size:16px;flex:1}
+#fats .fh .ft{font-size:22px;font-weight:800;font-variant-numeric:tabular-nums}
+#fats .fsub{font-size:13px;color:var(--mut);margin:0 0 4px}
+#fats .row{padding:5px 0}
+#fats .row input.n{min-height:38px;padding:5px 8px}
+#fats details summary{font-size:14px;font-weight:600;color:var(--acc);min-height:30px}
+#fats details[open] summary{margin-bottom:2px}
+#fats details summary::after{width:7px;height:7px}
+#fats .seg{font-size:13px;color:var(--mut);margin:6px 0 0}
+</style>
+<section data-tab="2">
+  <h2>Faturas</h2>
+  <p class="note" style="margin:-4px 0 10px">Total da próxima fatura de cada cartão: o valor da fatura mais os lançamentos que você fez nele.</p>
+  <div id="fats"></div>
+</section>
 <section data-tab="2">
   <h2>Parcelas no cartão</h2>
   <p class="note" style="margin:-4px 0 8px" id="pnota"></p>
@@ -489,6 +509,21 @@ function renderParcelas(){
 }
 
 /* ================= tela: ajustes ================= */
+function renderFats(k){
+  if(!k.fatProx.length){$('fats').innerHTML='<p class="note">Nenhum cartão cadastrado. Adicione em Configurações.</p>';return}
+  $('fats').innerHTML=k.fatProx.map(i=>{const c=i.c,cor=corCartao(c.id),id=esc(c.id);
+    const lanc=S.gastos.filter(g=>g.meio===c.id&&venceEm(g)===i.k).sort((a,b)=>b.ts-a.ts);
+    const dias=(c.fecha?'fecha dia '+c.fecha:'sem dia de fechamento')+' · '+(c.vence?'vence '+fmtD(dataDe(i.k,c.vence)):'sem vencimento');
+    let base;
+    if(i.conf)base=`<div class="row"><div class="l">Valor real confirmado<small>Os lançamentos já estão dentro desse valor.</small></div><span class="v">${brl(i.total)}</span></div>`;
+    else if(c.auto)base=`<div class="row"><div class="l">Parcelas deste cartão<small>Fatura calculada sozinha</small></div><span class="v">${brl(i.pc)}</span></div>`;
+    else base=`<div class="row"><div class="l"><label for="pf_${id}">Valor da fatura</label><small>${i.est?'<span class="neg">Ainda não digitado.</span> Parcelas cadastradas: '+brl(i.pc):'Parcelas cadastradas neste cartão: '+brl(i.pc)}</small></div><input class="n" id="pf_${id}" data-set="cf:${id}" inputmode="decimal" value="${i.dig!==null?esc(fin(i.dig)):''}" placeholder="${esc(fin(i.pc))}"></div>`;
+    const lin=i.conf?'':`<div class="row"><div class="l">+ Lançamentos no cartão<small>${lanc.length} lançamento(s) nesta fatura</small></div><span class="v">${brl(i.cp)}</span></div>`;
+    const lista=lanc.length?`<details><summary>Ver lançamentos</summary>${lanc.map(g=>`<div class="row" data-edit="g:${esc(g.id)}" style="cursor:pointer"><div class="l">${esc(g.cat)}<small>${fmtD(new Date(g.ts))}</small></div><span class="v">${brl(g.valor)}</span></div>`).join('')}</details>`:'';
+    const k2=addMes(i.k,1),f2=fatura(c,k2);
+    return `<div class="fc"><div class="fh"><b style="color:${cor}">${esc(c.nome)} · ${nomeMes(i.k)}</b><span class="ft" id="ft_${id}">${brl(i.total)}</span></div><p class="fsub">${dias}</p>${base}${lin}${lista}
+      <p class="seg">Fatura de ${nomeMes(k2)} até agora: <b>${brl(f2.total)}</b> (parcelas ${brl(f2.pc)}${f2.cp?' + lançamentos '+brl(f2.cp):''})</p></div>`}).join('');
+}
 function renderAjustes(){
   const c=cfg();
   $('ajmeio').innerHTML=c.meios.map(x=>`<div class="row"><div class="l"><input id="mn_${esc(x.id)}" data-meio="nome" data-id="${esc(x.id)}" value="${esc(x.nome)}" aria-label="Nome da forma de pagamento"><label class="ck"><input type="checkbox" id="mc_${esc(x.id)}" data-meio="conta" data-id="${esc(x.id)}" ${x.conta?'checked':''}>Sai da conta</label></div><button type="button" class="x" data-act="delmeio" data-id="${esc(x.id)}" aria-label="Remover forma de pagamento">×</button></div>`).join('')||'<p class="note">Nenhuma forma cadastrada.</p>';
@@ -514,7 +549,7 @@ function desenhar(){
   const fid=document.activeElement&&document.activeElement.id;
   const k=calc();
   renderHero(k);renderLim(k);renderRes();renderAvisos(k);
-  renderMeios();renderCats();renderGastos();renderFixas();renderParcelas();renderAjustes();
+  renderMeios();renderCats();renderGastos();renderFixas();renderFats(k);renderParcelas();renderAjustes();
   if(fid&&$(fid)&&$(fid)!==document.activeElement){try{$(fid).focus({preventScroll:true})}catch(e){}}
 }
 /* atualiza só os números (enquanto digita) */
@@ -523,7 +558,9 @@ function renderCalc(){
   const k=calc();renderHero(k);renderRes();renderAvisos(k);
   $('sv_sub')&&($('sv_sub').innerHTML=subSaldo(k));$('t_lim')&&($('t_lim').textContent=brl(k.limite));
   if($('mov_v')){const m=movInfo(k);$('mov_v').textContent=brl(m.v);$('mov_s').innerHTML=m.sub||'Nada lançado depois da atualização do saldo.'}
-  for(const i of k.fatProx){const e=$('ci_'+i.c.id);if(e&&!confirmando.has(i.c.id))e.innerHTML=cardInfo(i);const f=$('cf_'+i.c.id);if(f&&f.disabled)f.value=fin(i.total)}
+  for(const i of k.fatProx){const e=$('ci_'+i.c.id);if(e&&!confirmando.has(i.c.id))e.innerHTML=cardInfo(i);
+    const t=$('ft_'+i.c.id);if(t)t.textContent=brl(i.total);
+    for(const f of [$('cf_'+i.c.id),$('pf_'+i.c.id)])if(f&&f!==document.activeElement)f.value=f.disabled?fin(i.total):(i.dig!==null?fin(i.dig):'')}
 }
 function mudou(){salvar();render()}
 
