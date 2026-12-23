@@ -623,13 +623,14 @@ function folhaGasto(id){
       mudou()},()=>apagar('gastos',g.id));
 }
 function folhaParcela(id){
-  const p=S.parcelas.find(x=>x.id===id);if(!p)return;const n=difMes(cfg().mesBase,refMes());
+  const p=S.parcelas.find(x=>x.id===id);if(!p)return;const n=difMes(cfg().mesBase,alvo(cartao(p.cartao)));
   abrirFolha('Editar parcela',`<label>Nome<input id="e_n" value="${esc(p.nome)}"></label><label>Valor da parcela<input id="e_v" inputmode="decimal" value="${esc(fin(p.valor))}"></label>
     <div class="g2" style="margin:0"><label>Parcela atual<input id="e_a" inputmode="numeric" value="${p.atual+n}"></label><label>Total de parcelas<input id="e_t" inputmode="numeric" value="${p.total}"></label></div>
     <label>Cartão<select id="e_c">${opcoesCartao(p.cartao,'Sem cartão')}</select></label>`,
-    ()=>{const v=num($('e_v').value),a=parseInt($('e_a').value),t=parseInt($('e_t').value);
+    ()=>{const v=num($('e_v').value),a=parseInt($('e_a').value),t=parseInt($('e_t').value),cNovo=$('e_c').value;
       if(!(v>0&&a>=1&&t>=a)){status('Confira valor, parcela atual e total.');return false}
-      Object.assign(p,{nome:$('e_n').value.trim()||p.nome,valor:v,atual:a-n,total:t,cartao:$('e_c').value});status('');mudou()},()=>apagar('parcelas',p.id));
+      const n2=difMes(cfg().mesBase,alvo(cartao(cNovo)));
+      Object.assign(p,{nome:$('e_n').value.trim()||p.nome,valor:v,atual:a-n2,total:t,cartao:cNovo});status('');mudou()},()=>apagar('parcelas',p.id));
 }
 
 /* ================= ações ================= */
@@ -717,7 +718,7 @@ $('frec').addEventListener('submit',e=>{e.preventDefault();const n=$('rn').value
   S.recorrentes.push({id:uid(),nome:n,valor:v,cartao:c,inicio:alvo(cartao(c))});['rn','rv'].forEach(i=>$(i).value='');mudou();$('rn').focus()});
 $('fp').addEventListener('submit',e=>{e.preventDefault();const nome=$('pn').value.trim(),v=num($('pv').value),a=parseInt($('pa').value),t=parseInt($('pt').value);
   if(!nome||v<=0||!(a>=1)||!(t>=a))return status('Preencha nome, valor, parcela atual e total (a atual não pode passar do total).');status('');
-  const n=difMes(cfg().mesBase,refMes());
+  const n=difMes(cfg().mesBase,alvo(cartao($('pc').value)));
   S.parcelas.push({id:uid(),nome,valor:v,atual:a-n,total:t,cartao:$('pc').value,ordem:Math.max(0,...S.parcelas.map(p=>p.ordem))+1});
   ['pn','pv','pa','pt'].forEach(i=>$(i).value='');mudou()});
 
