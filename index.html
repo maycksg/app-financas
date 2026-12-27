@@ -354,8 +354,8 @@ const corCartao=id=>CORES[Math.max(0,cfg().cartoes.findIndex(c=>c.id===id))%CORE
 function mesFatura(c,d){const k0=mk(d);
   if(!c.fecha)return c.vence?addMes(k0,d.getDate()<=c.vence?0:1):k0;
   let k=addMes(k0,d.getDate()>c.fecha?1:0);if(c.vence&&c.vence<=c.fecha)k=addMes(k,1);return k}
-/* próxima fatura a pagar: vira no dia de fechamento do cartão (mesma regra usada para classificar as compras) */
-const alvo=c=>!c?KEY:mesFatura(c,hoje);
+/* próxima fatura a pagar: vira no dia de fechamento do cartão, ou antes disso se você já confirmou "Fatura chegou" */
+const alvo=c=>{if(!c)return KEY;let a=mesFatura(c,hoje);while(c.conf[a])a=addMes(a,1);return a};
 /* mês em que vence a fatura de uma compra no cartão */
 function venceEm(g){const c=cartao(g.meio),d=new Date(g.ts);return c?mesFatura(c,d):mk(d)}
 const compras=(id,k)=>soma(S.gastos.filter(g=>g.meio===id&&venceEm(g)===k),g=>g.valor);
@@ -416,7 +416,7 @@ function renderHero(k){
 function cardInfo(i){
   const c=i.c;
   if(confirmando.has(c.id))return `<span class="fv">Valor real: <input id="fval_${esc(c.id)}" data-fval="${esc(c.id)}" inputmode="decimal" value="${esc(fin(i.total))}"><button type="button" class="mini" data-act="fok" data-id="${esc(c.id)}">Salvar</button><button type="button" class="mini" data-act="fno" data-id="${esc(c.id)}">Cancelar</button></span>`;
-  if(i.conf)return `Valor real confirmado. <button type="button" class="mini" data-act="fdes" data-id="${esc(c.id)}">Desfazer</button>`;
+  if(i.conf){const cf=c.conf[i.k],rec=cf&&cf.ts&&Date.now()-cf.ts<5000;return `Valor real confirmado.`+(rec?` <button type="button" class="mini" data-act="fdes" data-id="${esc(c.id)}">Desfazer</button>`:'')}
   const p=[],nm=i.rc>0?'parcelas e assinaturas ':'parcelas ';if(c.auto||i.est)p.push((i.est?'Estimativa pelas '+nm:nm[0].toUpperCase()+nm.slice(1))+brl(i.pc+i.rc));if(i.cp>0)p.push((p.length?'compras ':'+ ')+brl(i.cp)+(p.length?'':' em compras registradas'));
   return esc(p.join(' + '))+(p.length&&(i.cp>0||i.est)?' · total '+brl(i.total)+'. ':p.length?'. ':'')
     +(i.est?'<span class="neg">Digite o valor desta fatura.</span> ':'')+(!c.vence?'Defina o vencimento em Configurações. ':'')
@@ -540,7 +540,13 @@ function renderFats(k){
     const lin=i.conf?'':`<div class="row"><div class="l">+ Lançamentos no cartão<small>${lanc.length} lançamento(s) nesta fatura</small></div><span class="v">${brl(i.cp)}</span></div>`;
     const lista=lanc.length?`<details><summary>${i.conf?'Ver lançamentos arquivados desta fatura':'Ver lançamentos'}</summary>${lanc.map(g=>`<div class="row" data-edit="g:${esc(g.id)}" style="cursor:pointer"><div class="l">${esc(g.cat)}<small>${fmtD(new Date(g.ts))}</small></div><span class="v">${brl(g.valor)}</span></div>`).join('')}</details>`:'';
     const k2=addMes(i.k,1),f2=fatura(c,k2);
-    return `<div class="fc"><div class="fh"><b style="color:${cor}">${esc(c.nome)} · ${nomeMes(i.k)}</b><span class="ft" id="ft_${id}">${brl(i.total)}</span></div><p class="fsub">${dias}</p>${base}${lin}${lista}
+    const ants=[];for(let k3=mesFatura(c,hoje);k3<i.k;k3=addMes(k3,1))if(c.conf[k3])ants.push(k3);
+    const anteriores=ants.map(k3=>{const f3=fatura(c,k3),lanc3=S.gastos.filter(g=>g.meio===c.id&&venceEm(g)===k3).sort((a,b)=>b.ts-a.ts);
+      const cf3=c.conf[k3],rec3=cf3&&cf3.ts&&Date.now()-cf3.ts<5000;
+      const lista3=lanc3.length?`<details><summary>Ver lançamentos arquivados desta fatura</summary>${lanc3.map(g=>`<div class="row" data-edit="g:${esc(g.id)}" style="cursor:pointer"><div class="l">${esc(g.cat)}<small>${fmtD(new Date(g.ts))}</small></div><span class="v">${brl(g.valor)}</span></div>`).join('')}</details>`:'';
+      return `<div class="fc"><div class="fh"><b style="color:${cor}">${esc(c.nome)} · ${nomeMes(k3)}</b><span class="ft">${brl(f3.total)}</span></div><p class="fsub">Confirmada antecipadamente.</p><div class="row"><div class="l">Valor real confirmado<small>Os lançamentos já estão dentro desse valor.</small></div><span class="v">${brl(f3.total)}</span></div>${lista3}
+      ${rec3?`<p class="seg"><button type="button" class="mini" data-act="fdes" data-id="${id}" data-k="${esc(k3)}">Desfazer confirmação</button></p>`:''}</div>`}).join('');
+    return anteriores+`<div class="fc"><div class="fh"><b style="color:${cor}">${esc(c.nome)} · ${nomeMes(i.k)}</b><span class="ft" id="ft_${id}">${brl(i.total)}</span></div><p class="fsub">${dias}</p>${base}${lin}${lista}
       <p class="seg">Fatura de ${nomeMes(k2)} até agora: <b>${brl(f2.total)}</b> (parcelas ${brl(f2.pc)}${f2.rc?' + assinaturas '+brl(f2.rc):''}${f2.cp?' + lançamentos '+brl(f2.cp):''})</p></div>`}).join('');
 }
 function renderRec(){
@@ -655,9 +661,9 @@ document.addEventListener('click',e=>{
     if(a==='delfx'){if(certeza(b))apagar('fixas',id);return}
     if(a==='fch'){confirmando.add(id);const i=calc().fatProx.find(x=>x.c.id===id),e=$('ci_'+id);if(i&&e)e.innerHTML=cardInfo(i);const f=$('fval_'+id);if(f){f.focus();f.select()}return}
     if(a==='fno'){confirmando.delete(id);return renderCalc()}
-    if(a==='fok'){const x=cartao(id),k=alvo(x);x.conf[k]={antes:x.faturas[k]??null};x.faturas[k]=num($('fval_'+id).value);
-      S.gastos.forEach(g=>{if(g.meio===id&&venceEm(g)===k)g.arquivado=true});confirmando.delete(id);return mudou()}
-    if(a==='fdes'){const x=cartao(id),k=alvo(x),cf=x.conf[k];delete x.conf[k];const ant=cf&&typeof cf==='object'?cf.antes:(x.auto?null:x.faturas[k]);if(ant==null)delete x.faturas[k];else x.faturas[k]=ant;
+    if(a==='fok'){const x=cartao(id),k=alvo(x);x.conf[k]={antes:x.faturas[k]??null,ts:Date.now()};x.faturas[k]=num($('fval_'+id).value);
+      S.gastos.forEach(g=>{if(g.meio===id&&venceEm(g)===k)g.arquivado=true});confirmando.delete(id);mudou();setTimeout(render,5200);return}
+    if(a==='fdes'){const x=cartao(id),k=b.dataset.k||alvo(x),cf=x.conf[k];delete x.conf[k];const ant=cf&&typeof cf==='object'?cf.antes:(x.auto?null:x.faturas[k]);if(ant==null)delete x.faturas[k];else x.faturas[k]=ant;
       S.gastos.forEach(g=>{if(g.meio===id&&venceEm(g)===k)delete g.arquivado});return mudou()}
     if(a==='ov'){const s=c.salarios.find(x=>x.id===id);if(!s)return;if(b.dataset.c==='x')delete s.ov;else s.ov={mes:KEY,conta:b.dataset.c==='1'};return mudou()}
     if(a==='addcard'){c.cartoes.push({id:'c'+uid(),nome:'Novo cartão',fecha:0,vence:0,auto:false,faturas:{},conf:{}});return mudou()}
