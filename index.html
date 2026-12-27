@@ -350,12 +350,14 @@ const formaDe=id=>cfg().meios.find(m=>m.id===id);
 const saiDaConta=g=>!cartao(g.meio)&&(formaDe(g.meio)?.conta??true);
 const outraForma=g=>!cartao(g.meio)&&formaDe(g.meio)&&!formaDe(g.meio).conta;
 const corCartao=id=>CORES[Math.max(0,cfg().cartoes.findIndex(c=>c.id===id))%CORES.length];
-/* próxima fatura a pagar: vence este mês se o vencimento ainda não passou */
-const alvo=c=>!c||!c.vence?KEY:(hoje.getDate()<=c.vence?KEY:addMes(KEY,1));
-/* mês em que vence a fatura de uma compra no cartão */
-function venceEm(g){const c=cartao(g.meio),d=new Date(g.ts),k0=mk(d);if(!c)return k0;
+/* mês de fatura (pelo fechamento/vencimento do cartão) de uma data qualquer */
+function mesFatura(c,d){const k0=mk(d);
   if(!c.fecha)return c.vence?addMes(k0,d.getDate()<=c.vence?0:1):k0;
   let k=addMes(k0,d.getDate()>c.fecha?1:0);if(c.vence&&c.vence<=c.fecha)k=addMes(k,1);return k}
+/* próxima fatura a pagar: vira no dia de fechamento do cartão (mesma regra usada para classificar as compras) */
+const alvo=c=>!c?KEY:mesFatura(c,hoje);
+/* mês em que vence a fatura de uma compra no cartão */
+function venceEm(g){const c=cartao(g.meio),d=new Date(g.ts);return c?mesFatura(c,d):mk(d)}
 const compras=(id,k)=>soma(S.gastos.filter(g=>g.meio===id&&venceEm(g)===k),g=>g.valor);
 /* "atual" de cada parcela é relativo ao mês base (cfg.mesBase) */
 const parcFat=(id,k)=>{const n=difMes(cfg().mesBase,k);return soma(S.parcelas.filter(p=>p.cartao===id),p=>{const i=p.atual+n;return i>=1&&i<=p.total?p.valor:0})};
